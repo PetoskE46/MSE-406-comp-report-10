@@ -1,0 +1,344 @@
+LAMMPS (7 Feb 2024 - Update 1)
+OMP_NUM_THREADS environment is not set. Defaulting to 1 thread. (src/comm.cpp:98)
+  using 1 OpenMP thread(s) per MPI task
+# ------------------------ INITIALIZATION ----------------------------
+units 		metal
+dimension	3
+boundary	s	p	s
+atom_style	atomic
+variable latparam equal 4.05
+
+# ----------------------- ATOM DEFINITION ----------------------------
+lattice		fcc ${latparam}
+lattice		fcc 4.05
+Lattice spacing in x,y,z = 4.05 4.05 4.05
+region		whole block 0 30 0 4 0 30
+create_box	1 whole
+Created orthogonal box = (0 0 0) to (121.5 16.2 121.5)
+  2 by 1 by 2 MPI processor grid
+
+lattice 	fcc ${latparam} orient x 1 0 0 orient y 0 1 0 orient z 0 0 1
+lattice 	fcc 4.05 orient x 1 0 0 orient y 0 1 0 orient z 0 0 1
+Lattice spacing in x,y,z = 4.05 4.05 4.05
+create_atoms	1 region whole
+Created 14884 atoms
+  using lattice units in orthogonal box = (-0.01215 0 -0.01215) to (121.51215 16.2 121.51215)
+  create_atoms CPU = 0.001 seconds
+replicate 	1 1 1
+Replication is creating a 1x1x1 = 1 times larger system...
+  orthogonal box = (-0.01215 0 -0.01215) to (121.51215 16.2 121.51215)
+  2 by 1 by 2 MPI processor grid
+  14884 atoms
+  replicate CPU = 0.002 seconds
+
+# ------------------------ FORCE FIELDS ------------------------------
+pair_style	eam/alloy
+pair_coeff	* * Al99.eam.alloy Al
+
+neighbor 	2.5 bin
+neigh_modify 	delay 0 every 1 check yes
+
+# ------------------------- GROUPS ---------------------------------
+variable DX equal ${latparam}*(1/2+1/24)
+variable DX equal 4.05*(1/2+1/24)
+variable DY equal ${latparam}*(1/2+1/24)
+variable DY equal 4.05*(1/2+1/24)
+variable DZ equal ${latparam}*(1/2+1/24)
+variable DZ equal 4.05*(1/2+1/24)
+
+variable tmp equal "xlo"
+variable XLO equal ${tmp}
+variable XLO equal -0.02430243
+variable tmp equal "xhi"
+variable XHI equal ${tmp}
+variable XHI equal 121.52430243
+variable tmp equal "ylo"
+variable YLO equal ${tmp}
+variable YLO equal 0
+variable tmp equal "yhi"
+variable YHI equal ${tmp}
+variable YHI equal 16.2
+variable tmp equal "zlo"
+variable ZLO equal ${tmp}
+variable ZLO equal -0.02430243
+variable tmp equal "zhi"
+variable ZHI equal ${tmp}
+variable ZHI equal 121.52430243
+
+variable maxX equal "v_XLO + v_DX"
+variable minX equal "v_XHI - v_DX"
+variable maxY equal "v_YLO + v_DY"
+variable minY equal "v_YHI - v_DY"
+variable maxZ equal "v_ZLO + v_DZ"
+variable minZ equal "v_ZHI - v_DZ"
+
+region		leftWall block ${minX} INF INF INF INF INF units box
+region		leftWall block 119.33055243 INF INF INF INF INF units box
+region		rightWall block INF ${maxX} INF INF INF INF units box
+region		rightWall block INF 2.16944757 INF INF INF INF units box
+group		leftWall region leftWall
+488 atoms in group leftWall
+group		rightWall region rightWall
+488 atoms in group rightWall
+
+group		boundary union leftWall rightWall
+976 atoms in group boundary
+group		mobile subtract all boundary
+13908 atoms in group mobile
+
+# ------------------------- CRACK ---------------------------------
+variable XHI_crack equal "0.5*(v_XHI-v_XLO) + v_XLO + 0.75*v_latparam"
+variable XLO_crack equal "0.5*(v_XHI-v_XLO) + v_XLO - 0.25*v_latparam"
+variable ZHI_crack equal "3*v_latparam"
+region		void block ${XLO_crack} ${XHI_crack} INF INF INF ${ZHI_crack} units box
+region		void block 59.7375 ${XHI_crack} INF INF INF ${ZHI_crack} units box
+region		void block 59.7375 63.7875 INF INF INF ${ZHI_crack} units box
+region		void block 59.7375 63.7875 INF INF INF 12.15 units box
+delete_atoms	region void
+Deleted 56 atoms, new total = 14828
+
+# ------------------------- SETTINGS ---------------------------------
+compute 	csym all centro/atom fcc
+compute 	eng all pe/atom
+compute      	atomStress all stress/atom NULL virial
+
+
+######################################
+# EQUILIBRATION
+
+# reset timer
+reset_timestep	0
+
+# 2 fs time step
+timestep 	0.002
+
+# initial velocities
+velocity 	mobile create 300 12345 mom yes rot yes
+velocity	boundary set 0.0 0.0 0.0
+
+# thermostat + barostat
+fix 		1 mobile npt temp 300 300 1 y 0 0 1 drag 1.0
+
+# instrumentation and output
+variable s1 equal "time"
+variable s2 equal "lx"
+variable s3 equal "ly"
+variable s4 equal "lz"
+variable s5 equal "vol"
+variable s6 equal "press"
+variable s7 equal "pe"
+variable s8 equal "ke"
+variable s9 equal "etotal"
+variable s10 equal "temp"
+fix writer all print 250 "${s1} ${s2} ${s3} ${s4} ${s5} ${s6} ${s7} ${s8} ${s9} ${s10}" file Al_eq.txt screen no
+
+# thermo
+thermo 		500
+thermo_style 	custom step time cpu cpuremain lx ly lz press pe temp
+
+# dumping trajectory
+dump            1 all atom 250 dump.eq.lammpstrj
+
+# MD simulation
+run 		15000
+Neighbor list info ...
+  update: every = 1 steps, delay = 0 steps, check = yes
+  max neighbors/atom: 2000, page size: 100000
+  master list distance cutoff = 8.78721
+  ghost atom cutoff = 8.78721
+  binsize = 4.393605, bins = 28 4 28
+  2 neighbor lists, perpetual/occasional/extra = 1 1 0
+  (1) pair eam/alloy, perpetual
+      attributes: half, newton on
+      pair build: half/bin/atomonly/newton
+      stencil: half/bin/3d
+      bin: standard
+  (2) compute centro/atom, occasional
+      attributes: full, newton on
+      pair build: full/bin/atomonly
+      stencil: full/bin/3d
+      bin: standard
+Per MPI rank memory allocation (min/avg/max) = 6.406 | 6.414 | 6.423 Mbytes
+   Step          Time           CPU          CPULeft           Lx             Ly             Lz           Press          PotEng          Temp     
+         0   0              0              0              121.5243       16.2           121.5243       308.18371     -49323.396      280.25224    
+       500   1              2.4098221      69.884851      121.5243       16.201818      121.5243       68.012142     -49043.377      149.06987    
+      1000   2              4.9838369      69.773721      121.5243       16.187996      121.5243      -319.61235     -49027.617      158.51621    
+      1500   3              7.5757084      68.181379      121.5243       16.208902      121.5243       5.481495      -49008.547      166.61781    
+      2000   4              11.223848      72.955024      121.5243       16.230064      121.5243       820.41451     -48992.907      176.71635    
+      2500   5              15.37474       76.873708      121.5243       16.21661       121.5243       1017.8414     -48971.62       183.95662    
+      3000   6              19.878183      79.512739      121.5243       16.19768       121.5243      -170.81082     -48952.535      192.29915    
+      3500   7              24.504479      80.514721      121.5243       16.213064      121.5243       146.27547     -48941.011      204.45573    
+      4000   8              28.795602      79.187909      121.5243       16.243224      121.5243       1064.59       -48919.376      211.04554    
+      4500   9              31.693376      73.951214      121.5243       16.234502      121.5243       814.52949     -48909.31       223.2479     
+      5000   10             34.50033       69.000661      121.5243       16.209427      121.5243       217.77609     -48885.805      227.91071    
+      5500   11             37.263123      64.363577      121.5243       16.217449      121.5243       349.89134     -48874.961      238.54955    
+      6000   12             40.071332      60.106999      121.5243       16.248992      121.5243       1209.403      -48855.86       244.08183    
+      6500   13             42.823274      55.999666      121.5243       16.250157      121.5243       1131.1242     -48847.502      254.30058    
+      7000   14             45.59246       52.105669      121.5243       16.234959      121.5243       98.382011     -48831.703      259.70432    
+      7500   15             48.417183      48.417184      121.5243       16.223425      121.5243       370.71387     -48821.26       266.94514    
+      8000   16             51.164927      44.769311      121.5243       16.256267      121.5243       1228.9799     -48803.663      269.31499    
+      8500   17             53.953875      41.258846      121.5243       16.262882      121.5243       1653.4674     -48796.649      276.01834    
+      9000   18             56.73818       37.825454      121.5243       16.241891      121.5243       285.50346     -48783.678      278.48609    
+      9500   19             59.480981      34.436358      121.5243       16.226951      121.5243       487.64837     -48780.554      285.09719    
+     10000   20             62.213608      31.106804      121.5243       16.259471      121.5243       1078.8188     -48774.533      289.01637    
+     10500   21             64.954577      27.837676      121.5243       16.274687      121.5243       1643.9361     -48762.654      288.70062    
+     11000   22             67.699731      24.618084      121.5243       16.251208      121.5243       434.96079     -48758.216      291.25498    
+     11500   23             70.447312      21.440487      121.5243       16.230487      121.5243       385.42872     -48759.374      296.03184    
+     12000   24             73.245055      18.311264      121.5243       16.255508      123.26321      1150.9423     -48758.757      299.04888    
+     12500   25             76.073511      15.214702      121.5243       16.275901      122.78297      1602.4984     -48750.77       297.02604    
+     13000   26             78.892398      12.137292      121.5243       16.256953      122.87673      980.15488     -48749.985      298.02274    
+     13500   27             81.703953      9.0782171      121.5243       16.240701      123.02343      228.46778     -48745.781      296.91098    
+     14000   28             84.531574      6.0379696      121.5243       16.244137      123.21951      1100.4973     -48750.764      300.42015    
+     14500   29             87.480109      3.0165555      121.5243       16.273492      123.21951      1439.3849     -48753.094      301.64846    
+     15000   30             90.375223      0              121.5243       16.261095      122.80732      1168.4385     -48752.19       300.73993    
+Loop time of 90.3774 on 4 procs for 15000 steps with 14828 atoms
+
+Performance: 28.680 ns/day, 0.837 hours/ns, 165.971 timesteps/s, 2.461 Matom-step/s
+99.5% CPU use with 4 MPI tasks x 1 OpenMP threads
+
+MPI task timing breakdown:
+Section |  min time  |  avg time  |  max time  |%varavg| %total
+---------------------------------------------------------------
+Pair    | 78.664     | 78.954     | 79.342     |   3.1 | 87.36
+Neigh   | 0.050291   | 0.052755   | 0.055288   |   1.0 |  0.06
+Comm    | 8.2783     | 8.6844     | 8.9921     |   9.5 |  9.61
+Output  | 0.15633    | 0.17571    | 0.19535    |   3.4 |  0.19
+Modify  | 2.0545     | 2.0795     | 2.0945     |   1.1 |  2.30
+Other   |            | 0.4307     |            |       |  0.48
+
+Nlocal:           3707 ave        3757 max        3659 min
+Histogram: 1 0 1 0 0 0 0 1 0 1
+Nghost:         6646.5 ave        6683 max        6612 min
+Histogram: 1 0 0 1 0 0 1 0 0 1
+Neighs:         302408 ave      305727 max      298354 min
+Histogram: 1 0 0 0 0 1 1 0 0 1
+FullNghs:            0 ave           0 max           0 min
+Histogram: 4 0 0 0 0 0 0 0 0 0
+
+Total # of neighbors = 1209633
+Ave neighs/atom = 81.577623
+Neighbor list builds = 7
+Dangerous builds = 0
+
+# clearing fixes and dumps
+unfix 		1
+undump 		1
+
+# saving equilibrium length for strain calculation
+variable tmp equal "lx"
+variable LX0 equal ${tmp}
+variable LX0 equal 121.52430486
+
+
+######################################
+# DEFORMATION
+
+# reset timer
+reset_timestep	0
+
+# 2 fs time step
+timestep 	0.002
+
+# thermostat + barostat
+fix 		1 mobile npt temp 300 300 1 y 0 0 1 drag 1.0
+variable VX equal 1.0
+fix 		2 leftWall move variable NULL NULL NULL v_VX NULL NULL
+
+# thermo
+thermo 		500
+variable strain equal v_VX*elapsed*dt/v_LX0
+thermo_style	custom step cpuremain v_strain pxx pyy pzz pxy pxz pyz pe temp
+
+# instrumentation and output
+# for units metal, pressure is in [bars] = 100 [kPa] = 1/10000 [GPa] => p2-7 are in GPa
+variable p1 equal "v_strain"
+variable p2 equal "pxx/10000"
+variable p3 equal "pyy/10000"
+variable p4 equal "pzz/10000"
+variable p5 equal "pxy/10000"
+variable p6 equal "pxz/10000"
+variable p7 equal "pyz/10000"
+fix writer all print 100 "${p1} ${p2} ${p3} ${p4} ${p5} ${p6} ${p7}" file Al_crack.txt screen no
+
+# dumping trajectory
+dump            1 all atom 500 dump.crack.lammpstrj
+dump 		2 all cfg 500 dump.crack_*.cfg mass type xs ys zs fx fy fz c_csym c_eng c_atomStress[1] c_atomStress[2] c_atomStress[3] c_atomStress[4] c_atomStress[5] c_atomStress[6]
+dump_modify     2 element Al
+
+# MD simulation
+run 		15000
+WARNING: Dump 2 includes no atom IDs and is not sorted by ID. This may complicate post-processing tasks or visualization (src/dump.cpp:219)
+Per MPI rank memory allocation (min/avg/max) = 6.785 | 6.794 | 6.803 Mbytes
+   Step        CPULeft        v_strain         Pxx            Pyy            Pzz            Pxy            Pxz            Pyz           PotEng          Temp     
+         0   0              0              2483.637       6.0757539      1013.867      -49.275546      36.904589     -287.70352     -48752.19       300.73993    
+       500   83.123415      0.0082288066  -3739.6131     -275.93234     -2221.8342     -272.53858      160.26631      5.3175965     -48743.277      303.62409    
+      1000   80.175359      0.016457613   -7477.2389      444.77628     -573.24303     -377.61277     -58.658095     -133.92966     -48740.338      305.11924    
+      1500   77.363464      0.02468642    -12440.603      49.610333      1410.0037     -156.4596      -666.92142      242.73085     -48724.477      297.33787    
+      2000   75.169534      0.032915226   -18258.132      54.590241     -796.62581     -223.28136      54.898664     -301.91301     -48703.308      296.42586    
+      2500   72.515446      0.041144033   -23909.103      31.928408     -3980.31       -45.416922     -25.32745      -101.02858     -48665.222      294.85463    
+      3000   69.53327       0.04937284    -28259.477      6.0605062     -2431.2023     -9.7274575     -367.51571     -310.53944     -48625.638      296.64396    
+      3500   66.55976       0.057601646   -31553.489     -74.958211      953.66855      79.064436     -269.03065      359.5998      -48587.734      296.78564    
+      4000   63.859273      0.065830453   -36892.803     -114.42492     -323.14674      77.289952     -367.30249      130.64094     -48532.915      293.56458    
+      4500   61.07334       0.074059259   -42470.08      -175.60426     -4434.6383      274.8183       254.64764     -50.749366     -48479.53       295.43588    
+      5000   58.247971      0.082288066   -45562.027      225.17714     -4484.6874      332.26363      320.84968     -137.21514     -48412.885      292.37872    
+      5500   55.437559      0.090516872   -47761.482     -70.231637     -1871.6529      262.59553     -396.11647     -304.97303     -48354.111      295.97005    
+      6000   52.700667      0.098745679   -49099.119     -471.3538      -344.22809     -38.470629      67.372056     -35.618388     -48285.863      296.76973    
+      6500   49.862477      0.10697449    -50296.022      32.945928     -1590.2473      72.001542     -240.17388      454.6051      -48224.975      299.19153    
+      7000   47.036354      0.11520329    -49997.612      312.04409     -3517.5173      230.45967     -597.06708     -37.900782     -48161.843      299.69156    
+      7500   44.186381      0.1234321     -46202.08       50.892173     -4061.8249      2.8720885     -1836.6645     -791.0697      -48116.819      307.57871    
+      8000   41.338359      0.13166091    -38788.694     -122.50634     -1689.0776     -343.40093     -2523.2149     -1253.5963     -48104.554      324.34561    
+      8500   38.435709      0.13988971    -25606.956      148.11171      501.59279      14.771363     -2097.2909     -47.789604     -48122.073      342.84582    
+      9000   35.497077      0.14811852    -16615.291     -352.48046      658.65057     -1038.4157     -2327.3615     -1192.3628     -48144.11       350.10982    
+      9500   32.58338       0.15634733    -11364.09       407.43338     -226.36021     -65.859665     -3054.9214     -465.90191     -48163.216      350.24626    
+     10000   29.598748      0.16457613    -13122.206     -346.96572     -2552.8771      231.16962     -1179.9233     -470.56429     -48179.739      345.69459    
+     10500   26.649808      0.17280494    -13962.76      -79.454277     -840.54385     -1173.773       499.40287     -66.711963     -48187.443      340.33633    
+     11000   23.684038      0.18103374    -12741.074      56.181941     -935.72186     -876.29937      269.06996     -395.78155     -48185.986      339.92615    
+     11500   20.720813      0.18926255    -12325.292     -137.1904      -130.56864      9.6453546     -226.39356     -1111.0208     -48200.31       334.82137    
+     12000   17.779232      0.19749136    -11748.944     -44.289527     -101.32893      290.03277      118.87347     -1177.6805     -48204.189      329.70231    
+     12500   14.81785       0.20572016    -10838.22      -176.74594     -189.61658     -303.92237      237.10963     -591.4284      -48225.169      336.19553    
+     13000   11.862067      0.21394897    -10267.315     -213.57223      222.97603     -590.99611      297.43461      95.823872     -48221.006      328.49184    
+     13500   8.90053        0.22217778    -9291.6517      206.20354     -376.20328     -457.53472      818.8259       268.35943     -48227.465      326.21609    
+     14000   5.9415508      0.23040658    -8478.3237     -158.54399     -846.67469      721.8815       490.28302     -498.93084     -48232.931      324.40354    
+     14500   2.9746124      0.23863539    -7295.3635     -158.01117     -135.98562      95.033642      279.28539     -1069.2622     -48234.824      321.56862    
+     15000   0              0.2468642     -7309.3118      251.49491      632.9124      -164.09975      928.08751     -516.31714     -48235.999      317.59524    
+Loop time of 89.299 on 4 procs for 15000 steps with 14828 atoms
+
+Performance: 29.026 ns/day, 0.827 hours/ns, 167.975 timesteps/s, 2.491 Matom-step/s
+99.5% CPU use with 4 MPI tasks x 1 OpenMP threads
+
+MPI task timing breakdown:
+Section |  min time  |  avg time  |  max time  |%varavg| %total
+---------------------------------------------------------------
+Pair    | 78.285     | 78.954     | 80.256     |   8.6 | 88.42
+Neigh   | 1.2359     | 1.2676     | 1.3293     |   3.3 |  1.42
+Comm    | 4.0348     | 5.424      | 6.1486     |  35.2 |  6.07
+Output  | 1.1472     | 1.1726     | 1.1974     |   1.7 |  1.31
+Modify  | 2.0613     | 2.1045     | 2.1888     |   3.6 |  2.36
+Other   |            | 0.3761     |            |       |  0.42
+
+Nlocal:           3707 ave        4019 max        3454 min
+Histogram: 1 1 0 0 0 0 1 0 0 1
+Nghost:         6147.5 ave        6478 max        5618 min
+Histogram: 1 0 0 0 0 0 1 1 0 1
+Neighs:         288653 ave      323192 max      267846 min
+Histogram: 1 1 0 1 0 0 0 0 0 1
+FullNghs:       577408 ave      633093 max      539701 min
+Histogram: 1 1 0 0 1 0 0 0 0 1
+
+Total # of neighbors = 2309630
+Ave neighs/atom = 155.7614
+Neighbor list builds = 178
+Dangerous builds = 0
+
+# clearing fixes and dumps
+unfix 		1
+unfix 		2
+undump 		1
+undump 		2
+
+
+######################################
+# SIMULATION DONE
+print "All done!"
+All done!
+Total wall time: 0:02:59
